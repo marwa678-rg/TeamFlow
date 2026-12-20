@@ -14,7 +14,7 @@ export interface IUser {
   isVerified:boolean;
   otpHash?:string | undefined;
   otpExpiresAt?:Date | undefined;
-  otpAttempts?:number | undefined;
+  otpAttempts:number ;
 }
 
 //User Schema

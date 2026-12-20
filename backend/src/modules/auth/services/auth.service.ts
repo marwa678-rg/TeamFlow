@@ -2,6 +2,7 @@ import User from "../../user/user.model.js";
 import bcrypt from "bcrypt";
 import { compareOtp, generateOtp, hashOtp } from "./otp.service.js";
 import { sendMail } from "./email.service.js";
+import AppError from "../../../utils/AppError.js";
 
 
 
@@ -22,7 +23,7 @@ export interface RegisterInput {
 // check if user already exists
   const existingUser = await User.findOne({email});
   if(existingUser){
-    throw new Error("User already exists");
+    throw new AppError("User already exists", 409);
   }
 //hash password
 const hashedPassword = await bcrypt.hash(password, 12);
@@ -63,39 +64,59 @@ const user = await User.findOne({email})
 
 
 if(! user){
-  throw new Error("User not found");
+  throw new AppError("User not found", 404);
 }
 
 //check user is alreadyVerified
 if(user.isVerified){
-  throw new Error("User is already verified");
+  throw new AppError("User is already verified", 409);
 }
 
 
 if (!user.otpHash || !user.otpExpiresAt) {
 
-  throw new Error("OTP not found. Please request a new one");
+  throw new AppError("OTP not found. Please request a new one", 400);
 }
 
 
   
 //check if otp is expired
 if( user.otpExpiresAt <= new Date()){
-  throw new Error("OTP has Expired . Please request a new one");
+  throw new AppError("OTP has Expired . Please request a new one", 400);
 }
 
 //compare otp
 const isOtpValid =  await compareOtp(otp,user.otpHash);
+if (!isOtpValid) {
+  user.otpAttempts += 1;
 
-  if (!isOtpValid) {
-    user.otpAttempts = (user.otpAttempts || 0) + 1;
-    throw new Error("Invalid OTP");
+  if (user.otpAttempts >= 3) {
+    user.otpHash = undefined;
+    user.otpExpiresAt = undefined;
+
+    await user.save();
+
+    throw new AppError(
+      "Maximum OTP attempts reached. Please request a new OTP",
+      400
+    );
   }
+
+  await user.save();
+
+  throw new AppError("Invalid OTP", 400);
+}
+ 
+
+
 
 //Update user
 user.isVerified = true;
 user.otpHash =undefined;
 user.otpExpiresAt = undefined;
+user.otpAttempts=0;
+
+
 await user.save();
 
 
